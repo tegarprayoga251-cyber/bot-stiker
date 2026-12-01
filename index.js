@@ -2,44 +2,42 @@ const { default: makeWASocket, useMultiFileAuthState, downloadMediaMessage } = r
 const P = require('pino');
 
 async function startBot() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth');
-    const sock = makeWASocket({ auth: state, logger: P({ level: 'silent' }) });
+    const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+    const sock = makeWASocket({
+        auth: state,
+        logger: P({ level: 'silent' }),
+        printQRInTerminal: false,
+        browser: ['Chrome', 'Chrome', '1.0']
+    });
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', (u) => {
-        if (u.connection === 'open') console.log('BOT READY BOS!');
-        if (u.connection === 'close') startBot();
+    sock.ev.on('connection.update', async (up) => {
+        console.log('Connection:', up.connection);
+        if (up.connection === 'open') {
+            console.log('BOT READY BOS! SIAP TERIMA PESAN');
+        }
     });
 
-    sock.ev.on('messages.upsert', async (chatUpdate) => {
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+        const msg = messages[0];
+        if (!msg) return;
+        console.log('DAPAT PESAN:', msg.key.remoteJid);
+        const jid = msg.key.remoteJid;
+        
+        // LANGSUNG BALAS TANPA FILTER
         try {
-            const m = chatUpdate.messages[0];
-            if (!m.message || m.key.fromMe) return;
-            
-            const from = m.key.remoteJid;
-            console.log('PESAN MASUK DARI:', from);
-            
-            // Kalo ada gambar
-            const messageType = Object.keys(m.message)[0];
-            console.log('TIPE PESAN:', messageType);
-            
-            if (messageType === 'imageMessage' || m.message.imageMessage) {
-                console.log('ADA GAMBAR, BIKIN STIKER...');
-                const buffer = await downloadMediaMessage(m, 'buffer', {}, { 
-                    logger: P({ level: 'silent' }), 
-                    reuploadRequest: sock.updateMediaMessage 
-                });
-                await sock.sendMessage(from, { sticker: buffer }, { quoted: m });
-                console.log('STIKER TERKIRIM!');
-            } 
-            else if (m.message.conversation || m.message.extendedTextMessage) {
-                const text = m.message.conversation || m.message.extendedTextMessage.text;
-                if (text.toLowerCase() === 'ping') {
-                    await sock.sendMessage(from, { text: 'pong bro bot aktif!' }, { quoted: m });
-                }
+            if (msg.message?.imageMessage) {
+                console.log('Proses stiker...');
+                let buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: console, reuploadRequest: sock.updateMediaMessage });
+                await sock.sendMessage(jid, { sticker: buffer });
+                console.log('Stiker done');
+            } else {
+                // Kalo bukan gambar, balas text biar tau bot hidup
+                await sock.sendMessage(jid, { text: 'Masuk bro! Sekarang kirim gambar!' });
             }
-        } catch (err) {
-            console.log('ERROR:', err);
+        } catch (e) {
+            console.log('Error balas:', e);
+            await sock.sendMessage(jid, { text: 'Error bro: ' + e.message });
         }
     });
 }
