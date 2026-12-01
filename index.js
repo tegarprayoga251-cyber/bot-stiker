@@ -6,39 +6,39 @@ async function startBot() {
     const sock = makeWASocket({
         auth: state,
         logger: P({ level: 'silent' }),
-        printQRInTerminal: false,
-        browser: ['Chrome', 'Chrome', '1.0']
+        browser: ['Chrome','Chrome','1.0']
     });
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('connection.update', async (up) => {
-        console.log('Connection:', up.connection);
-        if (up.connection === 'open') {
-            console.log('BOT READY BOS! SIAP TERIMA PESAN');
-        }
+    if (!state.creds.registered) {
+        console.log('BELUM REGISTER, MINTA PAIRING...');
+        setTimeout(async () => {
+            let code = await sock.requestPairingCode('6285139276591');
+            console.log('==============================');
+            console.log('KODE PAIRING: ' + code);
+            console.log('==============================');
+        }, 5000);
+    }
+
+    sock.ev.on('connection.update', (up) => {
+        console.log('Status:', up.connection);
+        if (up.connection === 'open') console.log('BOT READY BOS!');
     });
 
     sock.ev.on('messages.upsert', async ({ messages }) => {
         const msg = messages[0];
         if (!msg) return;
-        console.log('DAPAT PESAN:', msg.key.remoteJid);
-        const jid = msg.key.remoteJid;
-        
-        // LANGSUNG BALAS TANPA FILTER
+        console.log('PESAN MASUK DARI:', msg.key.remoteJid);
+        let jid = msg.key.remoteJid;
         try {
             if (msg.message?.imageMessage) {
-                console.log('Proses stiker...');
-                let buffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: console, reuploadRequest: sock.updateMediaMessage });
-                await sock.sendMessage(jid, { sticker: buffer });
-                console.log('Stiker done');
+                let buff = await downloadMediaMessage(msg, 'buffer', {}, { logger: P({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+                await sock.sendMessage(jid, { sticker: buff });
+                console.log('STIKER TERKIRIM');
             } else {
-                // Kalo bukan gambar, balas text biar tau bot hidup
-                await sock.sendMessage(jid, { text: 'Masuk bro! Sekarang kirim gambar!' });
+                await sock.sendMessage(jid, { text: 'Bot aktif! Kirim gambar bro jadi stiker' });
             }
-        } catch (e) {
-            console.log('Error balas:', e);
-            await sock.sendMessage(jid, { text: 'Error bro: ' + e.message });
-        }
+        } catch(e){ console.log(e) }
     });
 }
 startBot();
