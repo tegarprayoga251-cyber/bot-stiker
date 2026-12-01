@@ -13,7 +13,7 @@ async function startBot() {
 
     // MINTA PAIRING CODE - GANTI NOMOR DIBAWAH!
     if (!sock.authState.creds.registered) {
-        const phoneNumber = '6281234567890'; // <-- GANTI PAKE NOMOR LU, PAKE 62 BUKAN 0!
+        const phoneNumber = '6285139276591'; // <-- GANTI PAKE NOMOR LU, PAKE 62 BUKAN 0!
         setTimeout(async () => {
             try {
                 const code = await sock.requestPairingCode(phoneNumber);
