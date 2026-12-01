@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('baileys');
 const P = require('pino');
 const QRCode = require('qrcode');
 const express = require('express');
@@ -6,49 +6,41 @@ const express = require('express');
 const app = express();
 let qrImage = '';
 app.get('/', (req, res) => {
-  if (!qrImage) return res.send('<h1>BOT AKTIF BOS!</h1>');
-  res.send(`<center><h1>SCAN QR INI</h1><img src="${qrImage}" style="width:350px"><h3>WA > Perangkat Tertaut > Tautkan</h3></center>`);
+  if (!qrImage) return res.send('<h1>BOT AKTIF!</h1>');
+  res.send(`<center><h1>SCAN QR INI BRO</h1><img src="${qrImage}" style="width:350px"><h3>WA > Perangkat Tertaut</h3></center>`);
 });
-app.listen(process.env.PORT || 3000, () => console.log('Web server jalan'));
+app.listen(process.env.PORT || 3000, () => console.log('Web jalan'));
 
 async function startBot() {
     const { version } = await fetchLatestBaileysVersion();
-    console.log('Pake WA versi:', version);
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info_final');
-    const sock = makeWASocket({ 
-        version,
-        auth: state, 
-        logger: P({ level: 'silent' }),
-        browser: ["Chrome","Windows","10"]
-    });
+    console.log('WA Version:', version);
+    const { state, saveCreds } = await useMultiFileAuthState('auth_final_fix');
+    const sock = makeWASocket({ version, auth: state, logger: P({ level: 'silent' }) });
     sock.ev.on('creds.update', saveCreds);
-
     sock.ev.on('connection.update', async (u) => {
-        const { connection, lastDisconnect, qr } = u;
-        console.log('Status:', connection);
-        if (qr) {
-            qrImage = await QRCode.toDataURL(qr);
-            console.log('QR SIAP! BUKA DOMAIN RAILWAY LU!');
+        console.log('Status:', u.connection);
+        if (u.qr) {
+            qrImage = await QRCode.toDataURL(u.qr);
+            console.log('QR SIAP! BUKA LINK DOMAIN LU!');
         }
-        if (connection === 'close') {
-            const code = lastDisconnect?.error?.output?.statusCode;
+        if (u.connection === 'close') {
+            const code = u.lastDisconnect?.error?.output?.statusCode;
             console.log('KETUTUP KARENA:', code);
             qrImage = '';
-            if (code !== DisconnectReason.loggedOut) setTimeout(startBot, 5000);
+            if (code !== DisconnectReason.loggedOut) setTimeout(startBot, 3000);
         }
-        if (connection === 'open') {
+        if (u.connection === 'open') {
             qrImage = '';
-            console.log('BOT READY BOS!');
+            console.log('BOT READY BOS!!!');
         }
     });
-
     sock.ev.on('messages.upsert', async ({ messages }) => {
         const m = messages[0];
         if (!m?.message) return;
         const jid = m.key.remoteJid;
-        console.log('PESAN MASUK:', jid);
+        console.log('PESAN:', jid);
         if (m.message.imageMessage) {
-            const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+            const { downloadMediaMessage } = require('baileys');
             let buff = await downloadMediaMessage(m, 'buffer', {}, { logger: P({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
             await sock.sendMessage(jid, { sticker: buff });
         }
