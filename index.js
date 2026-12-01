@@ -1,32 +1,46 @@
-const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const P = require('pino');
 const QRCode = require('qrcode');
 const express = require('express');
 
 const app = express();
-let qrDataUrl = null;
+let qrImage = '';
 
-app.get('/', async (req, res) => {
-    if (!qrDataUrl) return res.send('<h1>BOT READY BOS! UDAH KONEK!</h1>');
-    res.send(`<html><body style="display:flex;justify-content:center;align-items:center;height:100vh;flex-direction:column"><h1>SCAN QR INI DI WA</h1><img src="${qrDataUrl}" style="width:300px;height:300px"><p>Refresh kalo udah discan</p></body></html>`);
+app.get('/', (req, res) => {
+  if (!qrImage) return res.send('<h1>BOT READY BOS! UDAH AKTIF!</h1><p>Jangan tutup tab ini</p>');
+  res.send(`<center><h1>SCAN QR INI</h1><img src="${qrImage}" style="width:350px"><br><br><h3>Buka WA > Perangkat Tertaut > Tautkan</h3></center>`);
 });
 app.listen(process.env.PORT || 3000, () => console.log('Web server jalan'));
 
 async function startBot() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info');
-    const sock = makeWASocket({ auth: state, logger: P({ level: 'silent' }), browser: ["Ubuntu","Chrome","20.0.04"] });
+    const { state, saveCreds } = await useMultiFileAuthState('auth_info_baru'); // GANTI FOLDER BARU BIAR GA KORUP!
+    const sock = makeWASocket({ 
+        auth: state, 
+        logger: P({ level: 'silent' }),
+        browser: ["Ubuntu", "Chrome", "20.0.04"]
+    });
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (u) => {
-        const { connection, qr } = u;
-        if (qr) {
-            qrDataUrl = await QRCode.toDataURL(qr);
-            console.log('QR SIAP! BUKA LINK RAILWAY LU BIAR BISA DISCSCAN!');
-        }
+        const { connection, lastDisconnect, qr } = u;
         console.log('Status:', connection);
+        if (qr) {
+            qrImage = await QRCode.toDataURL(qr);
+            console.log('QR SIAP! BUKA LINK RAILWAY LU!');
+        }
+        if (connection === 'close') {
+            const reason = lastDisconnect?.error?.output?.statusCode;
+            console.log('KETUTUP KARENA:', reason);
+            qrImage = '';
+            // kalo bukan logout, reconnect 10 detik
+            if (reason !== DisconnectReason.loggedOut) {
+                console.log('Reconnect 10 detik lagi...');
+                setTimeout(startBot, 10000);
+            }
+        }
         if (connection === 'open') {
-            qrDataUrl = null;
-            console.log('BOT READY BOS!');
+            qrImage = '';
+            console.log('BOT READY BOS! UDAH AKTIF!');
         }
     });
 
@@ -35,15 +49,11 @@ async function startBot() {
         if (!m?.message) return;
         const jid = m.key.remoteJid;
         console.log('PESAN MASUK:', jid);
-        try {
-            if (m.message.imageMessage) {
-                const { downloadMediaMessage } = require('@whiskeysockets/baileys');
-                let buff = await downloadMediaMessage(m, 'buffer', {}, { logger: P({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
-                await sock.sendMessage(jid, { sticker: buff });
-            } else if (!m.key.fromMe) {
-                await sock.sendMessage(jid, { text: 'Bot aktif! Kirim gambar jadi stiker bro!' });
-            }
-        } catch(e){ console.log(e) }
+        if (m.message.imageMessage) {
+            const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+            let buff = await downloadMediaMessage(m, 'buffer', {}, { logger: P({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage });
+            await sock.sendMessage(jid, { sticker: buff });
+        }
     });
 }
 startBot();
