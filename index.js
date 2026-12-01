@@ -1,37 +1,48 @@
-const { Client, LocalAuth } = require('whatsapp-web.js');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
+const P = require('pino');
 
-const client = new Client({
-    authStrategy: new LocalAuth(),
-    puppeteer: {
-        headless: true,
-        args: [
-            '--no-sandbox',
-            '--disable-setuid-sandbox',
-            '--disable-dev-shm-usage',
-            '--disable-gpu',
-            '--single-process',
-            '--no-zygote'
-        ]
-    }
-});
+async function startBot() {
+    const { state, saveCreds } = await useMultiFileAuthState('auth');
+    
+    const sock = makeWASocket({
+        auth: state,
+        logger: P({ level: 'silent' }),
+        printQRInTerminal: false
+    });
 
-client.on('qr', (qr) => {
-    console.log('SCAN QR INI BRO:');
-    qrcode.generate(qr, {small: true});
-});
+    sock.ev.on('creds.update', saveCreds);
 
-client.on('ready', () => {
-    console.log('BOT READY BRO! ONLINE!');
-});
-
-client.on('message', async (msg) => {
-    if (msg.hasMedia) {
-        const media = await msg.downloadMedia();
-        if (media) {
-            client.sendMessage(msg.from, media, {sendMediaAsSticker: true, stickerName: 'bot-stiker', stickerAuthor: 'Tegar'});
+    sock.ev.on('connection.update', (update) => {
+        const { connection, qr } = update;
+        if (qr) {
+            console.log('========== SCAN QR INI BRO ==========');
+            qrcode.generate(qr, { small: true });
         }
-    }
-});
+        if (connection === 'open') {
+            console.log('BOT READY BRO! ONLINE PAKE BAILEYS!');
+        }
+        if (connection === 'close') {
+            console.log('Connection closed, reconnecting...');
+            startBot();
+        }
+    });
 
-client.initialize();
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+        const msg = messages[0];
+        if (!msg.message) return;
+        const from = msg.key.remoteJid;
+        
+        const imageMsg = msg.message.imageMessage;
+        const videoMsg = msg.message.videoMessage;
+        
+        if (imageMsg || videoMsg) {
+            console.log('Dapet media, bikin stiker...');
+            const buffer = await sock.downloadMediaMessage(msg);
+            await sock.sendMessage(from, { sticker: buffer }, { quoted: msg });
+        }
+    });
+}
+
+startBot();
+console.log('Starting bot-stiker Baileys...');
