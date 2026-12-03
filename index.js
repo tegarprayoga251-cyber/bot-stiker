@@ -1,5 +1,3 @@
-const fs = require('fs')
-if(fs.existsSync('./session')){ try{ fs.rmSync('./session',{recursive:true,force:true}) }catch(e){} }
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion, downloadMediaMessage } = require('@whiskeysockets/baileys')
 const express = require('express')
 const pino = require('pino')
@@ -11,7 +9,8 @@ const { Document, Packer, Paragraph, TextRun } = require('docx')
 const app = express()
 app.get('/',(req,res)=>res.send('BOT ON 6285139276591'))
 app.listen(process.env.PORT||3000)
-const MY_NUMBER = process.env.BOT_NUMBER || '6285139276591'
+
+const MY_NUMBER = '6285139276591'
 const userState = {}
 
 function getDocMsg(m){
@@ -32,23 +31,25 @@ async function textToPdfFast(text){
   const font=await pdf.embedFont(StandardFonts.Helvetica)
   text=text.slice(0,25000).replace(/\r/g,'')
   const lines=[]
-  text.split('\n').forEach(l=>{
-    if(!l) lines.push('')
-    else for(let i=0;i<l.length;i+=90) lines.push(l.slice(i,i+90))
-  })
+  text.split('\n').forEach(l=>{ if(!l) lines.push(''); else for(let i=0;i<l.length;i+=90) lines.push(l.slice(i,i+90)) })
   let page=pdf.addPage([595,842]), y=800
-  for(let l of lines){
-    if(y<30){ page=pdf.addPage([595,842]); y=800 }
-    page.drawText(l,{x:40,y,size:10,font}); y-=14
-  }
+  for(let l of lines){ if(y<30){ page=pdf.addPage([595,842]); y=800 } page.drawText(l,{x:40,y,size:10,font}); y-=14 }
   return Buffer.from(await pdf.save())
 }
 async function startBot(){
   const { version }=await fetchLatestBaileysVersion()
   const { state, saveCreds }=await useMultiFileAuthState('./session')
   const sock=makeWASocket({version,auth:{creds:state.creds,keys:makeCacheableSignalKeyStore(state.keys,pino({level:"silent"}))},logger:pino({level:"silent"}),browser:["Ubuntu","Chrome","20.0.04"]})
-  if(!state.creds.registered) setTimeout(async()=>{ try{ console.log('CODE:',await sock.requestPairingCode(MY_NUMBER)) }catch(e){} },5000)
-  sock.ev.on('connection.update',u=>{ if(u.connection==='close'&&u.lastDisconnect?.error?.output?.statusCode!==DisconnectReason.loggedOut) setTimeout(startBot,3000) })
+  if(!state.creds.registered){
+    console.log('MENUNGGU KONEKSI UNTUK PAIRING CODE...')
+    setTimeout(async()=>{
+      try{ const code=await sock.requestPairingCode(MY_NUMBER); console.log(`\n\nPAIRING CODE: ${code} - MASUKIN SEKARANG DI WA!\n\n`) }catch(e){ console.log('GAGAL MINTA CODE', e) }
+    }, 8000)
+  }
+  sock.ev.on('connection.update',u=>{
+    if(u.connection==='close'&&u.lastDisconnect?.error?.output?.statusCode!==DisconnectReason.loggedOut) setTimeout(startBot,3000)
+    if(u.connection==='open') console.log('BOT KONEK BOS ✅')
+  })
   sock.ev.on('creds.update',saveCreds)
   sock.ev.on('messages.upsert',async({messages})=>{
     try{
@@ -58,8 +59,6 @@ async function startBot(){
       const lower=text.toLowerCase()
       const st=userState[from]||{}
       const doc=getDocMsg(m)
-      console.log('MSG:', lower, 'DOC:', !!doc, 'STATE:', st)
-
       if(['menu','halo','hai','bot','p','start'].includes(lower)){ userState[from]={}; return sock.sendMessage(from,{text:`*BOT UTILITY* ${MY_NUMBER}\n\n1. FOTO ke PDF\n2. WORD ke PDF\n3. PDF ke WORD`},{quoted:m}) }
       if(lower==='1'){ userState[from]={action:'foto2pdf',step:'wait_title'}; return sock.sendMessage(from,{text:'FOTO ke PDF - kirim judul'},{quoted:m}) }
       if(st.action==='foto2pdf'&&st.step==='wait_title'){ userState[from]={action:'foto2pdf',step:'wait_file',title:text}; return sock.sendMessage(from,{text:`Judul ${text}.pdf ✅ kirim fotonya`},{quoted:m}) }
