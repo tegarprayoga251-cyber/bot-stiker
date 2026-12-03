@@ -28,7 +28,7 @@ async function startBot(){
 
   if(!sock.authState.creds.registered){
     setTimeout(async ()=>{
-      let no = "6281234567890" // GANTI NOMOR WA LU DISINI TANPA + 
+      let no = "6285139276250" // GANTI NOMOR WA LU DISINI TANPA + 
       status = "MINTA PAIRING CODE..."
       try{
         let code = await sock.requestPairingCode(no)
