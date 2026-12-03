@@ -1,11 +1,18 @@
 {
   "name": "bot-stiker",
+  "version": "1.0.0",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
+  "scripts": {
+    "start": "node index.js"
+  },
   "dependencies": {
-    "baileys": "github:WhiskeySockets/Baileys",
-    "pino": "^8.16.0",
+    "@whiskeysockets/baileys": "latest",
+    "express": "^4.18.2",
     "qrcode": "^1.5.3",
-    "express": "^4.18.2"
+    "pino": "^8.17.0",
+    "@hapi/boom": "^10.0.1"
+  },
+  "engines": {
+    "node": "20.x"
   }
 }
