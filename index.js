@@ -1,57 +1,57 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys')
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys')
 const express = require('express')
 const fs = require('fs')
-const QRCode = require('qrcode')
 const pino = require('pino')
 const app = express()
 
-let lastQR = null
 let status = "BOT STARTING..."
+let pairCode = null
 
 app.get('/', async (req,res)=>{
-  if(lastQR){
-    res.send(`<body style="text-align:center;font-family:sans-serif;padding:20px"><h1>SCAN QR INI TOL! ⬇️</h1><img src="${lastQR}" style="width:350px;border:10px solid black;border-radius:20px"><h2>Refresh halaman kalo QR expired (20 detik)</h2><p>Status: ${status}</p></body>`)
+  if(pairCode){
+    res.send(`<body style="text-align:center;font-family:sans-serif;padding:30px"><h1>PAIRING CODE LU:</h1><h1 style="font-size:60px;letter-spacing:10px;background:black;color:white;padding:20px;border-radius:20px">${pairCode}</h1><p>1. Buka WA > Linked Devices > Link with phone number<br>2. Masukin code di atas<br>3. Code ganti tiap 30 detik, refresh aja</p><p>Status: ${status}</p></body>`)
   } else {
-    res.send(`<body style="text-align:center;font-family:sans-serif;padding:40px"><h1>${status}</h1><p>Tunggu 10 detik terus Refresh...</p><script>setTimeout(()=>location.reload(),5000)</script></body>`)
+    res.send(`<body style="text-align:center;padding:40px"><h1>${status}</h1><p>Refresh 5 detik lagi...</p><script>setTimeout(()=>location.reload(),4000)</script></body>`)
   }
 })
-app.listen(process.env.PORT || 3000, ()=> console.log('WEB NYALA'))
+app.listen(process.env.PORT || 3000)
 
 async function startBot(){
-  try{
-    const { state, saveCreds } = await useMultiFileAuthState('./session')
-    const sock = makeWASocket({
-      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, pino({level:"silent"})) },
-      logger: pino({level:"silent"}),
-      printQRInTerminal: false,
-      browser: ["Bot Stiker","Chrome","1.0"]
-    })
+  const { version } = await fetchLatestBaileysVersion()
+  const { state, saveCreds } = await useMultiFileAuthState('./session')
+  const sock = makeWASocket({
+    version,
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, pino({level:"silent"})) },
+    logger: pino({level:"silent"}),
+    browser: ["Ubuntu","Chrome","20.0.04"]
+  })
 
-    sock.ev.on('connection.update', async (u)=>{
-      const {connection, lastDisconnect, qr} = u
-      if(qr){
-        status = "QR BARU DAPAT - BURU SCAN!"
-        console.log('==== QR BARU DAPAT - CEK WEB RAILWAY ====')
-        lastQR = await QRCode.toDataURL(qr)
-      }
-      if(connection === 'close'){
-        const code = lastDisconnect?.error?.output?.statusCode
-        console.log('PUTUS CODE:', code, lastDisconnect?.error?.message)
-        if(code === DisconnectReason.loggedOut || code === 401){
-          console.log('LOGGED OUT - HAPUS SESSION')
-          if(fs.existsSync('./session')) fs.rmSync('./session',{recursive:true,force:true})
-          lastQR = null
-        }
-        if(code !== DisconnectReason.loggedOut) setTimeout(startBot, 2000)
-        else { status = "LOGGED OUT - REFRESH BUAT QR BARU"; setTimeout(startBot, 2000) }
-      }
-      if(connection === 'open'){
-        status = "BOT UDAH KONEK SUKSES ✅"
-        console.log('==== BOT UDAH KONEK SUKSES TOL - GAK PERLU SCAN LAGI ====')
-        lastQR = null
-      }
-    })
-    sock.ev.on('creds.update', saveCreds)
-  } catch(e){ console.log('ERROR START:', e); setTimeout(startBot, 3000) }
+  if(!sock.authState.creds.registered){
+    setTimeout(async ()=>{
+      let no = "6281234567890" // GANTI NOMOR WA LU DISINI TANPA + 
+      status = "MINTA PAIRING CODE..."
+      try{
+        let code = await sock.requestPairingCode(no)
+        pairCode = code
+        status = "CODE SIAP - SCAN DI WEB"
+        console.log('PAIRING CODE:', code)
+      }catch(e){ console.log('GAGAL MINTA CODE', e) }
+    }, 3000)
+  }
+
+  sock.ev.on('connection.update', async (u)=>{
+    const {connection, lastDisconnect} = u
+    if(connection === 'close'){
+      const code = lastDisconnect?.error?.output?.statusCode
+      console.log('PUTUS CODE:', code)
+      if(code !== DisconnectReason.loggedOut) setTimeout(startBot, 3000)
+    }
+    if(connection === 'open'){
+      status = "BOT KONEK SUKSES ✅"
+      pairCode = null
+      console.log('BOT KONEK SUKSES')
+    }
+  })
+  sock.ev.on('creds.update', saveCreds)
 }
 startBot()
