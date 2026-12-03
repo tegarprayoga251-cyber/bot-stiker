@@ -1,52 +1,67 @@
-const express = require('express');
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
-const QRCode = require('qrcode');
-const P = require('pino');
+const makeWASocket = require("@whiskeysockets/baileys").default
+const { useMultiFileAuthState, DisconnectReason } = require("@whiskeysockets/baileys")
+const { Boom } = require("@hapi/boom")
+const P = require("pino")
+const express = require("express")
 
-const app = express();
-let qrCodeData = '';
+const app = express()
+app.get('/', (req,res) => res.send('BOT ON'))
+app.listen(process.env.PORT || 3000)
 
-app.get('/', (req, res) => {
-  if(qrCodeData) return res.send(`<h2>Scan QR Bot</h2><img src="${qrCodeData}"><br><a href="/">Refresh</a>`);
-  res.send('BOT AKTIF ✅ - Kalo belum konek, tunggu QR muncul di log');
-});
-app.get('/health', (req,res) => res.send('OK'));
-app.listen(process.env.PORT || 3000, () => console.log('Web server jalan'));
+async function bot() {
+  const { state, saveCreds } = await useMultiFileAuthState('auth')
+  const sock = makeWASocket({
+    auth: state,
+    printQRInTerminal: true,
+    logger: P({ level: 'silent' }),
+    browser: ['Bot Simple','Chrome','1.0']
+  })
 
-async function startBot() {
-  const { version } = await fetchLatestBaileysVersion();
-  const { state, saveCreds } = await useMultiFileAuthState('./session');
-  const sock = makeWASocket({ version, auth: state, logger: P({ level: 'silent' }) });
-  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('creds.update', saveCreds)
 
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-    if(qr) {
-      qrCodeData = await QRCode.toDataURL(qr);
-      console.log('QR ADA - BUKA LINK RAILWAY LU BUAT SCAN');
+  sock.ev.on('connection.update', async (u) => {
+    const { connection, lastDisconnect } = u
+    if(connection === 'close'){
+      console.log('Putus:', lastDisconnect?.error?.message)
+      if(lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) bot()
     }
-    if(connection === 'close') {
-      const status = lastDisconnect?.error?.output?.statusCode;
-      console.log('Putus, kode:', status);
-      if(status !== 401) setTimeout(startBot, 5000);
+    if(connection === 'open'){
+      console.log('BOT KONEK SIAP BALES')
     }
-    if(connection === 'open') {
-      console.log('BOT KONEK ✅');
-      qrCodeData = '';
-    }
-    if(connection) console.log('Status:', connection);
-  });
+  })
 
-  sock.ev.on('messages.upsert', async ({messages}) => {
-    const m = messages[0];
-    if(!m.message || m.key.fromMe) return;
-    const from = m.key.remoteJid;
-    if(m.message.imageMessage || m.message.videoMessage) {
-      try {
-        const buff = await sock.downloadMediaMessage(m);
-        await sock.sendMessage(from, {sticker: buff});
-      } catch(e){}
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const m = messages[0]
+    if(!m.message) return
+    if(m.key.fromMe) return
+    const from = m.key.remoteJid
+    const text = m.message.conversation || m.message.extendedTextMessage?.text || m.message.imageMessage?.caption || m.message.videoMessage?.caption || ''
+    console.log('PESAN:', text)
+    const cmd = text.toLowerCase().trim()
+
+    if(cmd === '.menu' || cmd === 'menu' || cmd === '.ping'){
+      await sock.sendMessage(from, { text: '✅ BOT NYALA TOL!\n\nKetik:\n.menu - cek bot\nKirim foto + caption s - jadi stiker' }, { quoted: m })
+      return
     }
-  });
+
+    if(cmd === 's' || cmd === '.s'){
+      try{
+        let buffer = null
+        if(m.message.imageMessage || m.message.videoMessage){
+          buffer = await sock.downloadMediaMessage(m, 'buffer', {})
+        }
+        const quoted = m.message.extendedTextMessage?.contextInfo?.quotedMessage
+        if(quoted?.imageMessage) buffer = await sock.downloadMediaMessage({ message: quoted }, 'buffer', {})
+        if(quoted?.videoMessage) buffer = await sock.downloadMediaMessage({ message: quoted }, 'buffer', {})
+        if(!buffer){
+          await sock.sendMessage(from, { text: 'Kirim foto dengan caption s' }, { quoted: m })
+          return
+        }
+        await sock.sendMessage(from, { sticker: buffer }, { quoted: m })
+      }catch(e){
+        await sock.sendMessage(from, { text: 'Gagal: ' + e.message }, { quoted: m })
+      }
+    }
+  })
 }
-startBot();
+bot()
