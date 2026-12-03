@@ -3,10 +3,11 @@ const express = require('express')
 const pino = require('pino')
 const fs = require('fs')
 const app = express()
-app.get('/', (req,res)=> res.send('BOT UTILITY ON ✅ - 6285139276250'))
+app.get('/', (req,res)=> res.send('BOT UTILITY ON ✅ - 6285139276591'))
 app.listen(process.env.PORT || 3000)
 
-const MY_NUMBER = '6285139276250' // NOMOR MAMIII HARDCODE
+// GUE UBAH BIAR BISA GANTI LEWAT RAILWAY, GAK PERLU EDIT KODE LAGI
+const MY_NUMBER = process.env.BOT_NUMBER || process.env.PAIRING_NUMBER || '6285139276591'
 
 console.log('BOT STARTING FOR', MY_NUMBER)
 
@@ -35,7 +36,7 @@ async function startBot(){
     setTimeout(async()=>{
       try{
         const code = await sock.requestPairingCode(MY_NUMBER)
-        console.log(`\n\n====================\nPAIRING CODE UNTUK ${MY_NUMBER}\nCODE: ${code}\n====================\n\nBuka WA Mamiii > Pengaturan > Perangkat Tertaut > Tautkan dengan nomor telepon > Masukin CODE di atas\n\n`)
+        console.log(`\n\n====================\nPAIRING CODE UNTUK ${MY_NUMBER}\nCODE: ${code}\n====================\n\nBuka WA > Pengaturan > Perangkat Tertaut > Tautkan dengan nomor telepon > Masukin CODE di atas\n\n`)
       }catch(e){ console.log('GAGAL MINTA CODE', e) }
     }, 5000)
   }
@@ -64,7 +65,7 @@ async function startBot(){
       let st = userState[from] || {}
       if(['menu','halo','hai','help','bot','p','start'].includes(lower)){
         userState[from] = {}
-        return sock.sendMessage(from, { text: `*BOT MAMIII UTILITY* 📁\n\n*1.* FOTO ke PDF (custom judul) 🖼️➡️📄\n*2.* WORD ke PDF (custom judul) 📝➡️📄\n*3.* PDF ke WORD (custom judul) 📄➡️📝\n*4.* CEK PLAT KENDARAAN 🚗\n*5.* CEK NOMOR HP 📱\n\nKetik angkanya` }, {quoted:m})
+        return sock.sendMessage(from, { text: `*BOT UTILITY* 📁 - ${MY_NUMBER}\n\n*1.* FOTO ke PDF (custom judul) 🖼️➡️📄\n*2.* WORD ke PDF (custom judul) 📝➡️📄\n*3.* PDF ke WORD (custom judul) 📄➡️📝\n*4.* CEK PLAT KENDARAAN 🚗\n*5.* CEK NOMOR HP 📱\n\nKetik angkanya` }, {quoted:m})
       }
       if(lower === '1'){ userState[from] = { action: 'foto2pdf', step: 'wait_title' }; return sock.sendMessage(from, { text: '*1. FOTO ke PDF* 🖼️\n\nKirim *judul* PDF nya dulu kak.' }, {quoted:m}) }
       if(st.action === 'foto2pdf' && st.step === 'wait_title'){ userState[from] = { action: 'foto2pdf', step: 'wait_file', title: text }; return sock.sendMessage(from, { text: `Judul: *${text}.pdf* ✅\nKirim fotonya kak.` }, {quoted:m}) }
