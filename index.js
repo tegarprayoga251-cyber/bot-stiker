@@ -5,18 +5,17 @@ const { PDFDocument, StandardFonts } = require('pdf-lib')
 const mammoth = require('mammoth')
 const pdfParse = require('pdf-parse')
 const { Document, Packer, Paragraph, TextRun } = require('docx')
+const qrcode = require('qrcode-terminal')
 
 const app = express()
-app.get('/',(req,res)=>res.send('BOT ON 6285139276591'))
+app.get('/',(req,res)=>res.send('BOT QR READY'))
 app.listen(process.env.PORT||3000)
 
-const MY_NUMBER = '6285139276591'
 const userState = {}
-
 function getDocMsg(m){
-  if(m.message.documentMessage) return m.message.documentMessage
-  if(m.message.documentWithCaptionMessage) return m.message.documentWithCaptionMessage.message.documentMessage
-  if(m.message.imageMessage) return 'image'
+  if(m.message?.documentMessage) return m.message.documentMessage
+  if(m.message?.documentWithCaptionMessage) return m.message.documentWithCaptionMessage.message.documentMessage
+  if(m.message?.imageMessage) return 'image'
   return null
 }
 async function imageToPdf(b){
@@ -40,13 +39,8 @@ async function startBot(){
   const { version }=await fetchLatestBaileysVersion()
   const { state, saveCreds }=await useMultiFileAuthState('./session')
   const sock=makeWASocket({version,auth:{creds:state.creds,keys:makeCacheableSignalKeyStore(state.keys,pino({level:"silent"}))},logger:pino({level:"silent"}),browser:["Ubuntu","Chrome","20.0.04"]})
-  if(!state.creds.registered){
-    console.log('MENUNGGU KONEKSI UNTUK PAIRING CODE...')
-    setTimeout(async()=>{
-      try{ const code=await sock.requestPairingCode(MY_NUMBER); console.log(`\n\nPAIRING CODE: ${code} - MASUKIN SEKARANG DI WA!\n\n`) }catch(e){ console.log('GAGAL MINTA CODE', e) }
-    }, 8000)
-  }
   sock.ev.on('connection.update',u=>{
+    if(u.qr){ console.log('SCAN QR INI BOS:'); qrcode.generate(u.qr,{small:true}) }
     if(u.connection==='close'&&u.lastDisconnect?.error?.output?.statusCode!==DisconnectReason.loggedOut) setTimeout(startBot,3000)
     if(u.connection==='open') console.log('BOT KONEK BOS ✅')
   })
@@ -59,7 +53,7 @@ async function startBot(){
       const lower=text.toLowerCase()
       const st=userState[from]||{}
       const doc=getDocMsg(m)
-      if(['menu','halo','hai','bot','p','start'].includes(lower)){ userState[from]={}; return sock.sendMessage(from,{text:`*BOT UTILITY* ${MY_NUMBER}\n\n1. FOTO ke PDF\n2. WORD ke PDF\n3. PDF ke WORD`},{quoted:m}) }
+      if(['menu','halo','hai','bot','p','start'].includes(lower)){ userState[from]={}; return sock.sendMessage(from,{text:`*BOT UTILITY*\n\n1. FOTO ke PDF\n2. WORD ke PDF\n3. PDF ke WORD`},{quoted:m}) }
       if(lower==='1'){ userState[from]={action:'foto2pdf',step:'wait_title'}; return sock.sendMessage(from,{text:'FOTO ke PDF - kirim judul'},{quoted:m}) }
       if(st.action==='foto2pdf'&&st.step==='wait_title'){ userState[from]={action:'foto2pdf',step:'wait_file',title:text}; return sock.sendMessage(from,{text:`Judul ${text}.pdf ✅ kirim fotonya`},{quoted:m}) }
       if(st.action==='foto2pdf'&&st.step==='wait_file'&&doc==='image'){
@@ -78,7 +72,7 @@ async function startBot(){
       if(st.action==='pdf2word'&&doc){
         const b=await downloadMediaMessage(m,'buffer',{},{logger:pino({level:"silent"}),reuploadRequest:sock.updateMediaMessage})
         const data=await pdfParse(b)
-        const docx=new Document({sections:[{children:[new Paragraph({children:[new TextRun(data.text.slice(0,20000)) ]})]}]})
+        const docx=new Document({sections:[{children:[new Paragraph({children:[new TextRun(data.text.slice(0,20000))]}]})]})
         const out=await Packer.toBuffer(docx)
         await sock.sendMessage(from,{document:out,fileName:'hasil.docx',mimetype:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'},{quoted:m}); userState[from]={}; return
       }
