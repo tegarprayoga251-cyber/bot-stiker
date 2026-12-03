@@ -4,36 +4,34 @@ const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCach
 const express = require('express')
 const pino = require('pino')
 const { PDFDocument, StandardFonts } = require('pdf-lib')
+const mammoth = require('mammoth')
 const pdfParse = require('pdf-parse')
 const { Document, Packer, Paragraph, TextRun } = require('docx')
-const JSZip = require('jszip')
 
 const app = express()
 app.get('/',(req,res)=>res.send('BOT ON 6285139276591'))
 app.listen(process.env.PORT||3000)
 
 const MY_NUMBER = process.env.BOT_NUMBER || '6285139276591'
-console.log('BOT STARTING FOR',MY_NUMBER)
 const userState = {}
 
-async function imageToPdfBuffer(b){
+async function imageToPdf(b){
   const pdf=await PDFDocument.create()
   let img; try{ img=await pdf.embedJpg(b) }catch{ img=await pdf.embedPng(b) }
   const page=pdf.addPage([img.width,img.height])
   page.drawImage(img,{x:0,y:0,width:img.width,height:img.height})
   return Buffer.from(await pdf.save())
 }
-async function fastDocxToText(buffer){
-  const zip=await JSZip.loadAsync(buffer)
-  const xml=await zip.file('word/document.xml').async('string')
-  return [...xml.matchAll(/<w:t[^>]*>(.*?)<\/w:t>/g)].map(m=>m[1]).join(' ')
-}
+
 async function textToPdfFast(text){
   const pdf=await PDFDocument.create()
   const font=await pdf.embedFont(StandardFonts.Helvetica)
-  text=text.slice(0,20000)
+  text=text.slice(0,25000).replace(/\r/g,'')
   const lines=[]
-  text.split('\n').forEach(l=>{ for(let i=0;i<l.length;i+=95) lines.push(l.slice(i,i+95)) })
+  text.split('\n').forEach(l=>{
+    if(!l) lines.push('')
+    else for(let i=0;i<l.length;i+=90) lines.push(l.slice(i,i+90))
+  })
   let page=pdf.addPage([595,842]), y=800
   for(let l of lines){
     if(y<30){ page=pdf.addPage([595,842]); y=800 }
@@ -47,7 +45,7 @@ async function startBot(){
   const { state, saveCreds }=await useMultiFileAuthState('./session')
   const sock=makeWASocket({version,auth:{creds:state.creds,keys:makeCacheableSignalKeyStore(state.keys,pino({level:"silent"}))},logger:pino({level:"silent"}),browser:["Ubuntu","Chrome","20.0.04"]})
   if(!state.creds.registered) setTimeout(async()=>{ try{ console.log('CODE:',await sock.requestPairingCode(MY_NUMBER)) }catch(e){} },5000)
-  sock.ev.on('connection.update',u=>{ if(u.connection==='close'&&u.lastDisconnect?.error?.output?.statusCode!==DisconnectReason.loggedOut) setTimeout(startBot,3000); if(u.connection==='open') console.log('KONEK BOS ✅') })
+  sock.ev.on('connection.update',u=>{ if(u.connection==='close'&&u.lastDisconnect?.error?.output?.statusCode!==DisconnectReason.loggedOut) setTimeout(startBot,3000) })
   sock.ev.on('creds.update',saveCreds)
   sock.ev.on('messages.upsert',async({messages})=>{
     try{
@@ -56,22 +54,22 @@ async function startBot(){
       const text=(m.message.conversation||m.message.extendedTextMessage?.text||m.message.imageMessage?.caption||'').trim()
       const lower=text.toLowerCase()
       const st=userState[from]||{}
-      if(['menu','halo','hai','bot','p','start'].includes(lower)){ userState[from]={}; return sock.sendMessage(from,{text:`*BOT UTILITY* ${MY_NUMBER}\n\n1. FOTO ke PDF\n2. WORD ke PDF\n3. PDF ke WORD\n\nKetik angka`},{quoted:m}) }
-      if(lower==='1'){ userState[from]={action:'foto2pdf',step:'wait_title'}; return sock.sendMessage(from,{text:'*FOTO ke PDF* Kirim judulnya'},{quoted:m}) }
-      if(st.action==='foto2pdf'&&st.step==='wait_title'){ userState[from]={action:'foto2pdf',step:'wait_file',title:text}; return sock.sendMessage(from,{text:`Judul ${text}.pdf ✅ Kirim fotonya`},{quoted:m}) }
+      if(['menu','halo','hai','bot','p','start'].includes(lower)){ userState[from]={}; return sock.sendMessage(from,{text:`*BOT UTILITY* ${MY_NUMBER}\n\n1. FOTO ke PDF\n2. WORD ke PDF\n3. PDF ke WORD`},{quoted:m}) }
+      if(lower==='1'){ userState[from]={action:'foto2pdf',step:'wait_title'}; return sock.sendMessage(from,{text:'FOTO ke PDF - kirim judul'},{quoted:m}) }
+      if(st.action==='foto2pdf'&&st.step==='wait_title'){ userState[from]={action:'foto2pdf',step:'wait_file',title:text}; return sock.sendMessage(from,{text:`Judul ${text}.pdf ✅ kirim fotonya`},{quoted:m}) }
       if(st.action==='foto2pdf'&&st.step==='wait_file'&&m.message.imageMessage){
         const b=await downloadMediaMessage(m,'buffer',{},{logger:pino({level:"silent"}),reuploadRequest:sock.updateMediaMessage})
-        const pdf=await imageToPdfBuffer(b)
+        const pdf=await imageToPdf(b)
         await sock.sendMessage(from,{document:pdf,fileName:`${st.title}.pdf`,mimetype:'application/pdf'},{quoted:m}); userState[from]={}; return
       }
-      if(lower==='2'){ userState[from]={action:'word2pdf'}; return sock.sendMessage(from,{text:'*WORD ke PDF* Kirim file .docx nya'},{quoted:m}) }
+      if(lower==='2'){ userState[from]={action:'word2pdf'}; return sock.sendMessage(from,{text:'WORD ke PDF - kirim .docx nya'},{quoted:m}) }
       if(st.action==='word2pdf'&&m.message.documentMessage){
         const b=await downloadMediaMessage(m,'buffer',{},{logger:pino({level:"silent"}),reuploadRequest:sock.updateMediaMessage})
-        const txt=await fastDocxToText(b)
-        const pdf=await textToPdfFast(txt)
+        const result=await mammoth.extractRawText({buffer:b})
+        const pdf=await textToPdfFast(result.value)
         await sock.sendMessage(from,{document:pdf,fileName:'hasil.pdf',mimetype:'application/pdf'},{quoted:m}); userState[from]={}; return
       }
-      if(lower==='3'){ userState[from]={action:'pdf2word'}; return sock.sendMessage(from,{text:'*PDF ke WORD* Kirim PDF nya'},{quoted:m}) }
+      if(lower==='3'){ userState[from]={action:'pdf2word'}; return sock.sendMessage(from,{text:'PDF ke WORD - kirim PDF nya'},{quoted:m}) }
       if(st.action==='pdf2word'&&m.message.documentMessage){
         const b=await downloadMediaMessage(m,'buffer',{},{logger:pino({level:"silent"}),reuploadRequest:sock.updateMediaMessage})
         const data=await pdfParse(b)
