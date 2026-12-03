@@ -1,71 +1,57 @@
-const makeWASocket = require("@whiskeysockets/baileys").default
-const { useMultiFileAuthState } = require("@whiskeysockets/baileys")
-const P = require("pino")
-const express = require("express")
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys')
+const express = require('express')
+const fs = require('fs')
+const QRCode = require('qrcode')
+const pino = require('pino')
 const app = express()
-let qrImg = null
 
-app.get('/', (req,res) => {
-  res.send(qrImg ? `<h1>SCAN QR DIBAWAH</h1><img src="${qrImg}" width="300">` : '<h1>BOT ON - UDAH KONEK</h1>')
+let lastQR = null
+let status = "BOT STARTING..."
+
+app.get('/', async (req,res)=>{
+  if(lastQR){
+    res.send(`<body style="text-align:center;font-family:sans-serif;padding:20px"><h1>SCAN QR INI TOL! ⬇️</h1><img src="${lastQR}" style="width:350px;border:10px solid black;border-radius:20px"><h2>Refresh halaman kalo QR expired (20 detik)</h2><p>Status: ${status}</p></body>`)
+  } else {
+    res.send(`<body style="text-align:center;font-family:sans-serif;padding:40px"><h1>${status}</h1><p>Tunggu 10 detik terus Refresh...</p><script>setTimeout(()=>location.reload(),5000)</script></body>`)
+  }
 })
+app.listen(process.env.PORT || 3000, ()=> console.log('WEB NYALA'))
 
-app.listen(process.env.PORT || 3000, () => console.log('Web server jalan'))
+async function startBot(){
+  try{
+    const { state, saveCreds } = await useMultiFileAuthState('./session')
+    const sock = makeWASocket({
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, pino({level:"silent"})) },
+      logger: pino({level:"silent"}),
+      printQRInTerminal: false,
+      browser: ["Bot Stiker","Chrome","1.0"]
+    })
 
-async function start() {
-  const { state, saveCreds } = await useMultiFileAuthState('./session')
-  const sock = makeWASocket({ 
-    auth: state, 
-    logger: P({ level: 'silent' }),
-    printQRInTerminal: false 
-  })
-  
-  sock.ev.on('creds.update', saveCreds)
-  
-  sock.ev.on('connection.update', async (u) => {
-    const { connection, qr } = u
-    if(qr){
-      const QRCode = require('qrcode')
-      qrImg = await QRCode.toDataURL(qr)
-      console.log('QR BARU - BUKA LINK RAILWAY UNTUK SCAN')
-    }
-    if(connection === 'open'){
-      qrImg = null
-      console.log('BOT KONEK SIAP BALES - KIRIM TEST SEKARANG')
-      console.log('Status: open')
-    }
-    if(connection === 'close'){
-      console.log('Putus, nyoba lagi...')
-      setTimeout(start, 3000)
-    } else {
-      console.log('Status: connecting')
-    }
-  })
-
-  sock.ev.on('messages.upsert', async (chat) => {
-    console.log('=== ADA PESAN MASUK RAW ===')
-    console.log(JSON.stringify(chat, null, 2))
-    
-    try {
-      const msg = chat.messages[0]
-      if(!msg) return
-      if(msg.key.fromMe) return
-
-      const text = msg.message?.conversation || msg.message?.extendedTextMessage?.text || msg.message?.imageMessage?.caption || msg.message?.videoMessage?.caption || ''
-      
-      console.log('TEXT NYA:', text, 'DARI:', msg.key.remoteJid)
-
-      if(!text) return
-
-      const lower = text.toLowerCase()
-      if(lower.includes('test') || lower.includes('menu') || lower.includes('yoga') || lower.includes('ping') || lower.includes('halo')){
-        console.log('MAU BALES KE', msg.key.remoteJid)
-        await sock.sendMessage(msg.key.remoteJid, { text: 'AKHIRNYA BALES TOL! Bot hidup! Kirim menu buat liat fitur.' })
-        console.log('SUDAH BALES')
+    sock.ev.on('connection.update', async (u)=>{
+      const {connection, lastDisconnect, qr} = u
+      if(qr){
+        status = "QR BARU DAPAT - BURU SCAN!"
+        console.log('==== QR BARU DAPAT - CEK WEB RAILWAY ====')
+        lastQR = await QRCode.toDataURL(qr)
       }
-    } catch(e){
-      console.log('ERROR BALES:', e.message)
-    }
-  })
+      if(connection === 'close'){
+        const code = lastDisconnect?.error?.output?.statusCode
+        console.log('PUTUS CODE:', code, lastDisconnect?.error?.message)
+        if(code === DisconnectReason.loggedOut || code === 401){
+          console.log('LOGGED OUT - HAPUS SESSION')
+          if(fs.existsSync('./session')) fs.rmSync('./session',{recursive:true,force:true})
+          lastQR = null
+        }
+        if(code !== DisconnectReason.loggedOut) setTimeout(startBot, 2000)
+        else { status = "LOGGED OUT - REFRESH BUAT QR BARU"; setTimeout(startBot, 2000) }
+      }
+      if(connection === 'open'){
+        status = "BOT UDAH KONEK SUKSES ✅"
+        console.log('==== BOT UDAH KONEK SUKSES TOL - GAK PERLU SCAN LAGI ====')
+        lastQR = null
+      }
+    })
+    sock.ev.on('creds.update', saveCreds)
+  } catch(e){ console.log('ERROR START:', e); setTimeout(startBot, 3000) }
 }
-
-start()
+startBot()
